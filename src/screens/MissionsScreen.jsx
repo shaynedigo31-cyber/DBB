@@ -1,23 +1,82 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Target, Award, CheckCircle2, Circle } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
-const MissionsScreen = ({ points }) => {
-  const [missions, setMissions] = useState([
-    { id: 1, title: 'Complete a prevention lesson', completed: false, pts: 20 },
-    { id: 2, title: 'Finish a wellness activity', completed: false, pts: 15 },
-    { id: 3, title: 'Join awareness campaign', completed: false, pts: 30 },
-    { id: 4, title: 'Invite a friend to learn safely', completed: false, pts: 50 },
-  ]);
+const MissionsScreen = ({ points, profileId, updateGlobalPoints }) => {
+  const [missions, setMissions] = useState([]);
+  const [completedMissionIds, setCompletedMissionIds] = useState(new Set());
+  const [isLoading, setIsLoading] = useState(true);
 
-  const toggleMission = (id) => {
-    setMissions(missions.map(m => m.id === id ? { ...m, completed: !m.completed } : m));
+  useEffect(() => {
+    fetchMissions();
+  }, []);
+
+  const fetchMissions = async () => {
+    try {
+      // Fetch all missions
+      const { data: missionsData, error: missionsError } = await supabase
+        .from('missions')
+        .select('*')
+        .order('id');
+        
+      if (missionsError) throw missionsError;
+
+      // Fetch completed missions for this user
+      const { data: completedData, error: completedError } = await supabase
+        .from('user_missions')
+        .select('mission_id')
+        .eq('profile_id', profileId);
+        
+      if (completedError) throw completedError;
+
+      const completedIds = new Set(completedData.map(c => c.mission_id));
+      
+      setMissions(missionsData);
+      setCompletedMissionIds(completedIds);
+    } catch (error) {
+      console.error('Error fetching missions:', error);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const totalPossible = missions.reduce((acc, curr) => acc + curr.pts, 0);
-  const earnedFromMissions = missions.filter(m => m.completed).reduce((acc, curr) => acc + curr.pts, 0);
-  
-  // Total points combines global points (from Learn page etc) + mission points
-  const displayPoints = points + earnedFromMissions;
+  const toggleMission = async (mission) => {
+    const isCompleted = completedMissionIds.has(mission.id);
+    
+    try {
+      if (isCompleted) {
+        // Un-complete mission
+        await supabase
+          .from('user_missions')
+          .delete()
+          .eq('profile_id', profileId)
+          .eq('mission_id', mission.id);
+          
+        setCompletedMissionIds(prev => {
+          const next = new Set(prev);
+          next.delete(mission.id);
+          return next;
+        });
+        updateGlobalPoints(-mission.points);
+      } else {
+        // Complete mission
+        await supabase
+          .from('user_missions')
+          .insert([{ profile_id: profileId, mission_id: mission.id }]);
+          
+        setCompletedMissionIds(prev => {
+          const next = new Set(prev);
+          next.add(mission.id);
+          return next;
+        });
+        updateGlobalPoints(mission.points);
+      }
+    } catch (error) {
+      console.error('Error toggling mission:', error);
+    }
+  };
+
+  const displayPoints = points; // points now includes everything from the global state
 
   return (
     <div className="screen-container animate-fade-in">
@@ -63,22 +122,24 @@ const MissionsScreen = ({ points }) => {
         </div>
         
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {missions.map((mission, index) => (
+          {missions.map((mission, index) => {
+            const isCompleted = completedMissionIds.has(mission.id);
+            return (
             <li 
               key={mission.id}
-              onClick={() => toggleMission(mission.id)}
+              onClick={() => toggleMission(mission)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 padding: '16px',
                 borderBottom: index < missions.length - 1 ? '1px solid #E0E0E0' : 'none',
                 cursor: 'pointer',
-                backgroundColor: mission.completed ? '#F8F9FA' : 'white',
+                backgroundColor: isCompleted ? '#F8F9FA' : 'white',
                 transition: 'background-color 0.2s ease'
               }}
             >
               <div style={{ marginRight: '16px' }}>
-                {mission.completed ? (
+                {isCompleted ? (
                   <CheckCircle2 size={24} color="var(--color-wellness)" />
                 ) : (
                   <Circle size={24} color="#BDBDBD" />
@@ -89,17 +150,18 @@ const MissionsScreen = ({ points }) => {
                   fontSize: '16px', 
                   margin: 0, 
                   fontWeight: 500,
-                  textDecoration: mission.completed ? 'line-through' : 'none',
-                  color: mission.completed ? 'var(--color-text-muted)' : 'var(--color-text-main)'
+                  textDecoration: isCompleted ? 'line-through' : 'none',
+                  color: isCompleted ? 'var(--color-text-muted)' : 'var(--color-text-main)'
                 }}>
                   {mission.title}
                 </p>
                 <p style={{ fontSize: '14px', margin: '4px 0 0 0', color: 'var(--color-primary)' }}>
-                  +{mission.pts} Points
+                  +{mission.points} Points
                 </p>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </div>
       

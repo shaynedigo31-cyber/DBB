@@ -1,13 +1,37 @@
 import React, { useState } from 'react';
 import { Camera, MapPin, ShieldCheck } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
 const ReportScreen = () => {
   const [submitted, setSubmitted] = useState(false);
   const [reportType, setReportType] = useState('Suspicious Activity');
+  const [description, setDescription] = useState('');
+  const [location, setLocation] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitted(true);
+    setIsSubmitting(true);
+    
+    try {
+      const { error } = await supabase
+        .from('reports')
+        .insert([
+          { report_type: reportType, description, location }
+        ]);
+        
+      if (!error) {
+        setSubmitted(true);
+        setDescription('');
+        setLocation('');
+      } else {
+        console.error('Error submitting report:', error);
+      }
+    } catch (err) {
+      console.error('Exception during submission:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -71,6 +95,8 @@ const ReportScreen = () => {
         <div>
           <label style={{ display: 'block', fontWeight: 600, marginBottom: '8px' }}>What happened?</label>
           <textarea 
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             placeholder="Briefly describe what you observed."
             style={{
               width: '100%',
@@ -92,6 +118,8 @@ const ReportScreen = () => {
             <MapPin size={18} color="var(--color-text-muted)" style={{ position: 'absolute', left: '12px', top: '12px' }} />
             <input 
               type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
               placeholder="Enter location"
               style={{
                 width: '100%',
@@ -126,8 +154,8 @@ const ReportScreen = () => {
           </button>
         </div>
 
-        <button type="submit" className="btn btn-primary" style={{ marginTop: '8px' }}>
-          Submit Anonymous Report
+        <button type="submit" className="btn btn-primary" style={{ marginTop: '8px' }} disabled={isSubmitting}>
+          {isSubmitting ? 'Submitting...' : 'Submit Anonymous Report'}
         </button>
       </form>
     </div>
